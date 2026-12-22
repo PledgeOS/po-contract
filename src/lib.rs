@@ -23,12 +23,14 @@
 //! ```
 
 mod error;
+mod metadata;
 mod types;
 
 #[cfg(test)]
 mod test;
 
 pub use error::Error;
+pub use metadata::{CONTRACT_NAME, CONTRACT_VERSION};
 pub use types::{DataKey, Loan, LoanStatus};
 
 use soroban_sdk::{contract, contractimpl, token, Address, Env, Vec};
@@ -47,6 +49,16 @@ pub struct PawnLoanContract;
 
 #[contractimpl]
 impl PawnLoanContract {
+    /// Contract name (for off-chain indexers/UIs).
+    pub fn contract_name(env: Env) -> soroban_sdk::String {
+        soroban_sdk::String::from_str(&env, CONTRACT_NAME)
+    }
+
+    /// Contract version (monotonic; bump on breaking storage/ABI changes).
+    pub fn contract_version(_env: Env) -> u32 {
+        CONTRACT_VERSION
+    }
+
     /// Initialize the contract with an administrator. Callable exactly once.
     pub fn initialize(env: Env, admin: Address) -> Result<(), Error> {
         if env.storage().instance().has(&DataKey::Admin) {
