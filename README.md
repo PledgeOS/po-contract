@@ -1,139 +1,236 @@
-# PawnLoan
+# PledgeOS
 
-**Trustless, collateralized peer-to-peer lending on [Stellar](https://stellar.org).**
+> **Open-source collateral-backed lending infrastructure built on Stellar.**
 
-PawnLoan is a lending protocol built as a [Soroban](https://developers.stellar.org/docs/build/smart-contracts)
-smart contract. A borrower locks a token as **collateral** and requests a loan
-denominated in another token. A lender funds the request; the principal is sent
-to the borrower while the collateral stays escrowed **inside the contract**. The
-borrower repays principal + fixed interest before the due time to reclaim the
-collateral — otherwise the lender may liquidate and seize it.
+PledgeOS is an open-source platform for managing pawn operations and collateral-backed loans with transparent, programmable agreements. It connects customers and pawn operators through collateral appraisal, custody, loan offers, funding, repayment, settlement, and collateral release.
 
-Every value transfer is a real on-chain [SEP-41 token](https://developers.stellar.org/docs/tokens/token-interface)
-movement executed by the contract, so the escrow is fully trustless: **neither
-party ever custodies the other's assets.**
+The project combines familiar pawn-business operations with Stellar and Soroban smart contracts. Sensitive customer information, physical collateral, custody records, and appraisal evidence remain in controlled off-chain systems. Stellar is used for agreed loan state, payment settlement, maturity-related transitions, and an auditable contract-event history.
 
-```
- request_loan ─▶ Pending ─fund_loan─▶ Funded ─repay─▶ Repaid
-                    │                    │
-                 cancel             liquidate (after due_time)
-                    ▼                    ▼
-                Cancelled            Defaulted
-```
+## The Goal
 
-## Repository layout
+Make collateral-backed lending easier to operate, easier to audit, and more transparent for customers and pawn operators—without putting private customer data or physical-collateral records on a public blockchain.
 
-```
-.
-├── contracts/                 # Soroban smart contract (Rust)
-│   ├── pawnloan/
-│   │   └── src/
-│   │       ├── lib.rs         # contract entry points & lifecycle logic
-│   │       ├── types.rs       # Loan, LoanStatus, storage keys
-│   │       ├── error.rs       # typed contract errors
-│   │       └── test.rs        # 14-test suite (full lifecycle + guards)
-│   ├── Makefile               # build / test / lint / optimize
-│   └── README.md              # contract interface & deployment guide
-└── src/                       # React + Vite frontend
-    ├── services/stellar/      # on-chain integration layer
-    │   ├── network.js         # network config (RPC, passphrase, explorer)
-    │   ├── wallet.js          # multi-wallet connect/sign (Stellar Wallets Kit)
-    │   └── pawnloanClient.js  # typed contract reads & writes
-    ├── hooks/useWallet.js     # wallet connection hook
-    └── pages/dashboard/WalletPage.jsx  # on-chain loan dApp UI
+## What is PledgeOS?
+
+Traditional pawn transactions can rely on paper agreements, manual status tracking, and fragmented payment records. PledgeOS aims to provide a consistent digital workflow.
+
+```text
+Customer                         Pawn Operator
+   |                                    |
+   |---- presents collateral ---------->|
+   |                                    |
+   |<--- appraisal and loan offer ------|
+   |                                    |
+   |---- accepts agreement ------------>|
+   |                                    |
+   |<====== loan funding/payment =======|
+   |                                    |
+   |---- repays according to terms ---->|
+   |                                    |
+   |<--- collateral release ------------|
 ```
 
-## Smart contract
+PledgeOS separates operational records from blockchain-enforced financial state:
 
-The contract is the source of truth. Its interface:
+```text
+                 PledgeOS Application
+                          |
+          +---------------+---------------+
+          |                               |
+     Off-chain systems                Stellar network
+          |                               |
+  Customer/KYC records              Soroban contracts
+  Appraisal and evidence             Loan lifecycle state
+  Physical custody records           Payment settlement
+  Operator workflows                 Contract events
+  Private documents                  Public audit trail
+```
 
-| Function | Auth | Description |
-|---|---|---|
-| `initialize(admin)` | — | One-time init. |
-| `request_loan(borrower, collateral_token, collateral_amount, loan_token, principal, interest_rate_bps, duration)` | borrower | Escrows collateral, opens a `Pending` loan, returns its id. |
-| `fund_loan(lender, loan_id)` | lender | Sends principal to the borrower, marks `Funded`, starts the clock. |
-| `repay(loan_id)` | borrower | Pays principal + interest to the lender, returns collateral, marks `Repaid`. |
-| `liquidate(loan_id)` | lender | After `due_time`, seizes collateral, marks `Defaulted`. |
-| `cancel(loan_id)` | borrower | Cancels an unfunded request and returns collateral. |
-| `get_loan` / `amount_owed` / `loans_of_borrower` / `loan_count` / `admin` | — | Read-only views. |
+## Core Features
 
-Interest is fixed and expressed in **basis points** (1% = 100 bps):
-`repayment = principal + principal * interest_rate_bps / 10_000`.
+- Customer onboarding and configurable identity-verification workflows.
+- Off-chain collateral records, descriptions, condition reports, photos, appraisals, and custody status.
+- Loan offers with principal, fees, repayment terms, maturity, and offer expiry.
+- Programmable agreements represented by Soroban contract state.
+- Stellar asset funding and repayment.
+- Repayment schedules, outstanding balances, due dates, and settlement tracking.
+- Maturity, grace-period, and default workflows based on explicit agreed terms.
+- Collateral release coordination after confirmed settlement and operational checks.
+- Customer and operator dashboards with role-based access.
+- Traceable on-chain events linked to off-chain operational records.
 
-Full details, storage model, and per-function docs are in
-[`contracts/README.md`](contracts/README.md).
+## Architecture
 
-### Build & test the contract
+```text
+pledgeos/
+├── frontend/       # Next.js customer and operator application
+├── backend/        # NestJS API and business workflows
+├── contracts/      # Rust / Soroban smart contracts
+├── docs/           # Architecture, API, and operations documentation
+├── .github/        # CI workflows and contribution templates
+├── docker-compose.yml
+└── README.md
+```
+
+### Frontend
+Next.js, React, TypeScript, Tailwind CSS, and Stellar wallet integration.
+
+### Backend
+NestJS, TypeScript, PostgreSQL, Prisma, Stellar SDK, and Stellar RPC.
+
+### Smart Contracts
+Rust, Soroban SDK, Stellar network, contract tests, and testnet deployment tooling.
+
+## Loan Lifecycle
+
+```text
+Customer onboarding
+        |
+Collateral registered and appraised
+        |
+Operator creates loan offer
+        |
+Customer reviews and accepts terms
+        |
+Loan agreement is recorded
+        |
+Loan is funded
+        |
+Repayments are made and tracked
+        |
+   +----+----------------------+
+   |                           |
+Fully repaid                 Maturity passed
+   |                           |
+Settlement confirmed       Default workflow
+   |                           |
+Collateral released        Contractual resolution
+   |                           |
+   +------------+--------------+
+                |
+           Audit history
+```
+
+The legal and operational meaning of default, fees, grace periods, redemption windows, and collateral disposition must be defined by the deployment's jurisdiction and business rules. Smart contracts should enforce only reviewed, explicitly agreed rules.
+
+## Privacy and Trust Boundaries
+
+- Physical collateral is not placed on-chain.
+- Identity documents, KYC data, personal information, appraisal photos, and private evidence remain off-chain.
+- On-chain records use opaque identifiers, not personal data.
+- The contract is authoritative for the state transitions and payments it controls; the backend coordinates workflows but cannot bypass contract authorization.
+- Wallet signatures and contract authorization are required for relevant financial actions.
+- No server-side component should collect or store wallet secret keys.
+- Compliance checks and physical custody remain operational responsibilities; a smart contract cannot verify an item's physical presence or appraisal.
+- Disputes and exceptions require documented human procedures. Automated systems must not silently decide ownership or seize collateral.
+
+## Getting Started
+
+### Prerequisites
+- Node.js LTS and pnpm
+- Rust and Cargo
+- Stellar CLI and a Stellar testnet wallet
+- PostgreSQL
+- Docker and Docker Compose
+
+### Clone and install
+
+```bash
+git clone https://github.com/<your-org>/pledgeos.git
+cd pledgeos
+pnpm install
+docker compose up -d
+pnpm dev
+```
+
+### Build and test contracts
 
 ```bash
 cd contracts
-make test      # 14 tests: escrow, funding, repay-with-interest, liquidation, guards
-make build     # produce target/wasm32-unknown-unknown/release/pawnloan.wasm
+stellar contract build
+cargo test
 ```
 
-```
-test result: ok. 14 passed; 0 failed
-```
+Use each package's `.env.example` to configure local services. Never commit real credentials, wallet secret keys, production API keys, or private customer data.
 
-The suite deploys a real Stellar Asset Contract as the SEP-41 token and
-exercises the entire lifecycle, including time-advanced liquidation and every
-guard (`SelfFunding`, `NotDueYet`, double-fund, zero amounts, invalid rate…).
+## Development Principles
 
-## Frontend
+1. Keep personal and collateral information off-chain.
+2. Make loan terms explicit before customer acceptance.
+3. Keep contract authorization independent of backend trust.
+4. Design for recoverable failures and idempotent payment workflows.
+5. Emit clear contract events for indexing and auditability.
+6. Test repayment, maturity, default, settlement, and release edge cases.
+7. Treat compliance and physical custody as first-class operational workflows.
 
-A React 19 + Vite dApp that talks to the deployed contract over Soroban RPC and
-signs transactions with the user's Stellar wallet.
+## Project Status
 
-- **Wallet** — [@creit.tech/stellar-wallets-kit](https://github.com/Creit-Tech/Stellar-Wallets-Kit)
-  supports Freighter, xBull, Albedo, Lobstr, and more.
-- **Contract client** — [`@stellar/stellar-sdk`](https://github.com/stellar/js-stellar-sdk):
-  reads via `simulateTransaction`, writes via `prepareTransaction` → wallet-sign
-  → submit → poll to finality.
-- **UI** — the [Wallet & Loans page](src/pages/dashboard/WalletPage.jsx) lets a
-  connected account request, fund, repay, cancel, and liquidate loans, with
-  live status and explorer links.
+**Early Development — Testnet-first.** Production use requires security, legal, compliance, and operational custody reviews, plus jurisdiction-specific configuration.
 
-### Getting started
+## Roadmap
 
-```bash
-npm install
-cp .env.example .env.local     # then set VITE_PAWNLOAN_CONTRACT_ID (see below)
-npm run dev                    # http://localhost:5173
-```
+- [ ] Foundation: monorepo, development environment, database, authentication, and contract scaffolding.
+- [ ] Pawn workflow MVP: customer/operator profiles, collateral records, appraisal, and loan offers.
+- [ ] On-chain lifecycle: agreement acceptance, funding, repayment, maturity, and settlement.
+- [ ] Operations and compliance: KYC workflow integration, custody tracking, role controls, and audit reports.
+- [ ] Hardening: contract security review, integration tests, monitoring, and testnet pilot.
+- [ ] Expansion: multi-operator support, configurable policies, and additional Stellar assets.
 
-### Configure the deployed contract
+## Contributing
 
-After deploying (steps in [`contracts/README.md`](contracts/README.md)), set in
-`.env.local`:
+Contributions are welcome. Open an issue before large changes, include tests for behavior changes, and document changes to loan lifecycle or contract authorization rules.
 
-```bash
-VITE_STELLAR_NETWORK=testnet
-VITE_SOROBAN_RPC_URL=https://soroban-testnet.stellar.org
-VITE_PAWNLOAN_CONTRACT_ID=C...     # your deployed contract id
-VITE_LOAN_TOKEN_ID=C...            # default loan token (e.g. testnet USDC or XLM SAC)
-```
+## Disclaimer
 
-Until a contract id is set, the Wallet page shows a "not configured" notice
-instead of failing.
-
-### Scripts
-
-```bash
-npm run dev      # dev server
-npm run build    # production build
-npm run lint     # eslint
-npm run test     # vitest unit tests
-```
-
-## Tech stack
-
-| Layer | Tech |
-|---|---|
-| Smart contract | Rust, `soroban-sdk` 22, SEP-41 token interface |
-| Chain access | `@stellar/stellar-sdk` (Soroban RPC) |
-| Wallets | `@creit.tech/stellar-wallets-kit` |
-| Frontend | React 19, Vite 7, Redux Toolkit, Tailwind CSS |
+PledgeOS is software infrastructure, not legal, financial, lending, custody, or compliance advice. Pawn and collateral-backed lending are regulated differently across jurisdictions. Operators are responsible for determining applicable requirements and obtaining appropriate reviews before use.
 
 ## License
 
-[MIT](LICENSE)
+To be determined.
+
+
+## Package Scope
+
+Implement the on-chain loan agreement and payment state machine: authorization, accepted terms, funding, partial and full repayment, maturity, grace periods, default status, settlement, and carefully constrained refund or pause paths. Contracts cannot inspect physical collateral, verify custody, or store KYC and private evidence; those remain off-chain.
+
+## Technology
+
+**Rust, Soroban SDK, Stellar CLI, Stellar testnet, token interfaces, contract tests, and optimized Wasm builds.**
+
+## Prerequisites
+
+- Git
+- Node.js LTS and pnpm (for application packages)
+- Rust and Cargo (for Soroban contracts)
+- Stellar CLI and access to Stellar testnet
+- PostgreSQL and Docker for local application development
+- A testnet wallet and test assets
+
+## Local Development
+
+1. Clone the PledgeOS monorepo.
+2. Install workspace dependencies with `pnpm install`.
+3. Start local services with `docker compose up -d`.
+4. Copy the relevant `.env.example` and configure local-only values.
+5. Run the package development command.
+6. Use Stellar testnet for wallet and contract integration.
+7. Never use production credentials or real customer data in local development.
+
+## Development Rules
+
+- Keep KYC data, identity documents, collateral images, appraisal evidence, and physical custody details off-chain.
+- Do not store wallet secret keys in the frontend, backend, logs, or database.
+- Contract authorization must remain independent of backend trust.
+- The backend coordinates workflows and indexes events; it must not fabricate confirmed chain state.
+- Define fees, grace periods, default, redemption, and collateral-disposition rules explicitly and obtain jurisdiction-specific review.
+- Physical custody and collateral condition must be verified operationally, not assumed by a smart contract.
+- Use idempotency, audit logs, and tests for every financial workflow.
+
+## Definition of Done
+
+- All tasks are completed or explicitly deferred with a documented reason.
+- Linting, type-checking, unit tests, and integration tests pass.
+- Financial and lifecycle edge cases have automated coverage.
+- No sensitive customer or collateral information is written on-chain.
+- Stellar testnet end-to-end flow has been exercised.
+- Setup, configuration, security boundaries, and operational procedures are documented.
