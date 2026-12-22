@@ -23,6 +23,7 @@
 //! ```
 
 mod error;
+mod storage;
 mod types;
 
 #[cfg(test)]
@@ -36,11 +37,6 @@ use soroban_sdk::{contract, contractimpl, token, Address, Env, Vec};
 /// Interest rates above 100% (10 000 bps) are rejected as almost certainly a
 /// mistake. This is a sanity bound, not a usury policy.
 const MAX_INTEREST_BPS: u32 = 10_000;
-
-/// Persistent loan entries live ~30 days between accesses before they can be
-/// evicted; each state transition bumps the TTL.
-const LOAN_BUMP_AMOUNT: u32 = 518_400; // ~30 days of ledgers at 5s
-const LOAN_LIFETIME_THRESHOLD: u32 = 518_400 - 17_280; // bump when < ~29 days left
 
 #[contract]
 pub struct PawnLoanContract;
@@ -323,9 +319,7 @@ impl PawnLoanContract {
     fn save_loan(env: &Env, loan: &Loan) {
         let key = DataKey::Loan(loan.id);
         env.storage().persistent().set(&key, loan);
-        env.storage()
-            .persistent()
-            .extend_ttl(&key, LOAN_LIFETIME_THRESHOLD, LOAN_BUMP_AMOUNT);
+        storage::bump_loan_ttl(env, &key);
     }
 
     fn load_loan(env: &Env, loan_id: u64) -> Result<Loan, Error> {
@@ -335,9 +329,7 @@ impl PawnLoanContract {
             .persistent()
             .get(&key)
             .ok_or(Error::LoanNotFound)?;
-        env.storage()
-            .persistent()
-            .extend_ttl(&key, LOAN_LIFETIME_THRESHOLD, LOAN_BUMP_AMOUNT);
+        storage::bump_loan_ttl(env, &key);
         Ok(loan)
     }
 }
