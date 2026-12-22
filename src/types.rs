@@ -56,6 +56,14 @@ pub struct Loan {
 }
 
 /// Keys for contract storage.
+///
+/// # Storage layout
+/// - `Admin` (`instance`): contract administrator address. Set once by `initialize`.
+/// - `LoanCount` (`instance`): monotonically increasing counter; also the latest loan id.
+/// - `Loan(id)` (`persistent`): `Loan` record for loan `id`; TTL is bumped on read/write.
+///
+/// Storage key variants are versioned by this enum shape; renaming/removing variants
+/// is a breaking change that requires a contract version bump/migration plan.
 #[contracttype]
 pub enum DataKey {
     /// Administrator address (instance storage).
