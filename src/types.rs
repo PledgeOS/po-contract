@@ -34,6 +34,25 @@ pub enum LoanPartyRole {
     Customer,
     /// Address is not a party to the loan.
     None,
+impl LoanStatus {
+    /// Returns true when `next` is an allowed transition from `self`.
+    pub fn can_transition_to(self, next: LoanStatus) -> bool {
+        matches!(
+            (self, next),
+            (LoanStatus::Pending, LoanStatus::Funded)
+                | (LoanStatus::Pending, LoanStatus::Cancelled)
+                | (LoanStatus::Funded, LoanStatus::Repaid)
+                | (LoanStatus::Funded, LoanStatus::Defaulted)
+        )
+    }
+
+    /// Returns true when the loan is no longer mutable.
+    pub fn is_terminal(self) -> bool {
+        matches!(
+            self,
+            LoanStatus::Repaid | LoanStatus::Defaulted | LoanStatus::Cancelled
+        )
+    }
 }
 
 /// A single pawn loan. Collateral is held by the contract while the loan is

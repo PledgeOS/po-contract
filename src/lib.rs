@@ -148,7 +148,7 @@ impl PawnLoanContract {
         lender.require_auth();
 
         let mut loan = Self::load_loan(&env, loan_id)?;
-        if loan.status != LoanStatus::Pending {
+        if !loan.status.can_transition_to(LoanStatus::Funded) {
             return Err(Error::LoanNotPending);
         }
         if loan.borrower == lender {
@@ -183,7 +183,7 @@ impl PawnLoanContract {
     /// timing races.
     pub fn repay(env: Env, loan_id: u64) -> Result<(), Error> {
         let mut loan = Self::load_loan(&env, loan_id)?;
-        if loan.status != LoanStatus::Funded {
+        if !loan.status.can_transition_to(LoanStatus::Repaid) {
             return Err(Error::LoanNotFunded);
         }
         loan.borrower.require_auth();
@@ -218,7 +218,7 @@ impl PawnLoanContract {
     /// `Defaulted`.
     pub fn liquidate(env: Env, loan_id: u64) -> Result<(), Error> {
         let mut loan = Self::load_loan(&env, loan_id)?;
-        if loan.status != LoanStatus::Funded {
+        if !loan.status.can_transition_to(LoanStatus::Defaulted) {
             return Err(Error::LoanNotFunded);
         }
         let lender = loan.lender.clone().ok_or(Error::LoanNotFunded)?;
@@ -250,7 +250,7 @@ impl PawnLoanContract {
     /// and the escrowed collateral is returned. The loan becomes `Cancelled`.
     pub fn cancel(env: Env, loan_id: u64) -> Result<(), Error> {
         let mut loan = Self::load_loan(&env, loan_id)?;
-        if loan.status != LoanStatus::Pending {
+        if !loan.status.can_transition_to(LoanStatus::Cancelled) {
             return Err(Error::LoanNotPending);
         }
         loan.borrower.require_auth();
