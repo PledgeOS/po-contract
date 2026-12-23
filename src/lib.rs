@@ -32,7 +32,7 @@ mod test;
 
 pub use error::Error;
 pub use metadata::{CONTRACT_NAME, CONTRACT_VERSION};
-pub use types::{DataKey, Loan, LoanStatus};
+pub use types::{DataKey, Loan, LoanPartyRole, LoanStatus};
 
 use soroban_sdk::{contract, contractimpl, token, Address, Env, Vec};
 
@@ -314,6 +314,30 @@ impl PawnLoanContract {
             .instance()
             .get(&DataKey::Admin)
             .ok_or(Error::NotInitialized)
+    }
+
+    /// Return the role of `address` for the given loan.
+    pub fn role_of(env: Env, loan_id: u64, address: Address) -> Result<LoanPartyRole, Error> {
+        let loan = Self::load_loan(&env, loan_id)?;
+        if loan.borrower == address {
+            return Ok(LoanPartyRole::Customer);
+        }
+        if let Some(lender) = loan.lender {
+            if lender == address {
+                return Ok(LoanPartyRole::Operator);
+            }
+        }
+        Ok(LoanPartyRole::None)
+    }
+
+    /// Customer (borrower) address for a loan.
+    pub fn customer_of(env: Env, loan_id: u64) -> Result<Address, Error> {
+        Ok(Self::load_loan(&env, loan_id)?.borrower)
+    }
+
+    /// Operator (lender) address for a loan, if funded.
+    pub fn operator_of(env: Env, loan_id: u64) -> Result<Option<Address>, Error> {
+        Ok(Self::load_loan(&env, loan_id)?.lender)
     }
 
     // ----- internal helpers -----

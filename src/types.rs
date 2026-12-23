@@ -24,6 +24,16 @@ pub enum LoanStatus {
     Cancelled,
 }
 
+/// Role of an address in relation to a specific loan.
+#[contracttype]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LoanPartyRole {
+    /// The pawn operator/lender who funds the loan.
+    Operator,
+    /// The customer/borrower who pledges collateral.
+    Customer,
+    /// Address is not a party to the loan.
+    None,
 impl LoanStatus {
     /// Returns true when `next` is an allowed transition from `self`.
     pub fn can_transition_to(self, next: LoanStatus) -> bool {
