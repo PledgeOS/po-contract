@@ -1,4 +1,4 @@
-use soroban_sdk::{contracttype, Address};
+use soroban_sdk::{contracttype, Address, BytesN};
 
 /// Lifecycle state of a pawn loan.
 ///
@@ -24,6 +24,10 @@ pub enum LoanStatus {
     Cancelled,
 }
 
+/// Opaque off-chain collateral reference (e.g. hash/identifier).
+/// No private collateral data is stored on-chain.
+pub type CollateralRef = BytesN<32>;
+
 /// A single pawn loan. Collateral is held by the contract while the loan is
 /// `Pending` or `Funded`.
 #[contracttype]
@@ -39,6 +43,8 @@ pub struct Loan {
     pub collateral_token: Address,
     /// Amount of collateral held in escrow.
     pub collateral_amount: i128,
+    /// Opaque reference to off-chain collateral record (no PII/custody details).
+    pub collateral_ref: CollateralRef,
     /// Token (SEP-41) the loan is denominated in.
     pub loan_token: Address,
     /// Principal owed to the lender.

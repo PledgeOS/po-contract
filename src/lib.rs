@@ -32,9 +32,9 @@ mod test;
 
 pub use error::Error;
 pub use metadata::{CONTRACT_NAME, CONTRACT_VERSION};
-pub use types::{DataKey, Loan, LoanStatus};
+pub use types::{CollateralRef, DataKey, Loan, LoanStatus};
 
-use soroban_sdk::{contract, contractimpl, token, Address, Env, Vec};
+use soroban_sdk::{contract, contractimpl, token, Address, BytesN, Env, Vec};
 
 /// Interest rates above 100% (10 000 bps) are rejected as almost certainly a
 /// mistake. This is a sanity bound, not a usury policy.
@@ -83,6 +83,34 @@ impl PawnLoanContract {
         interest_rate_bps: u32,
         duration: u64,
     ) -> Result<u64, Error> {
+        let collateral_ref = BytesN::from_array(&env, &[0u8; 32]);
+        Self::request_loan_with_collateral_ref(
+            env,
+            borrower,
+            collateral_token,
+            collateral_amount,
+            collateral_ref,
+            loan_token,
+            principal,
+            interest_rate_bps,
+            duration,
+        )
+    }
+
+    /// Create a loan request with an opaque off-chain collateral reference.
+    /// The reference must not contain PII or custody details.
+    #[allow(clippy::too_many_arguments)]
+    pub fn request_loan_with_collateral_ref(
+        env: Env,
+        borrower: Address,
+        collateral_token: Address,
+        collateral_amount: i128,
+        collateral_ref: CollateralRef,
+        loan_token: Address,
+        principal: i128,
+        interest_rate_bps: u32,
+        duration: u64,
+    ) -> Result<u64, Error> {
         borrower.require_auth();
 
         if collateral_amount <= 0 || principal <= 0 {
@@ -121,6 +149,7 @@ impl PawnLoanContract {
             lender: None,
             collateral_token,
             collateral_amount,
+            collateral_ref,
             loan_token,
             principal,
             interest_rate_bps,
@@ -306,6 +335,11 @@ impl PawnLoanContract {
             }
         }
         out
+    }
+
+    /// Return the opaque collateral reference for a loan.
+    pub fn collateral_ref(env: Env, loan_id: u64) -> Result<CollateralRef, Error> {
+        Ok(Self::load_loan(&env, loan_id)?.collateral_ref)
     }
 
     /// The contract administrator.
