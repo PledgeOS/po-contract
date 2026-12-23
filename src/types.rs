@@ -1,4 +1,5 @@
 use soroban_sdk::{contracttype, Address, BytesN};
+use soroban_sdk::{contracttype, Address, String};
 
 /// Lifecycle state of a pawn loan.
 ///
@@ -27,6 +28,55 @@ pub enum LoanStatus {
 /// Opaque off-chain collateral reference (e.g. hash/identifier).
 /// No private collateral data is stored on-chain.
 pub type CollateralRef = BytesN<32>;
+/// Explicit on-chain loan terms agreed at request time.
+/// Monetary fields use the smallest unit of the referenced token.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LoanTerms {
+    /// Principal amount to lend/repay base (token smallest unit).
+    pub principal: i128,
+    /// Loan asset token contract (SEP-41).
+    pub loan_token: Address,
+    /// Fixed interest in basis points (1% = 100 bps).
+    pub interest_rate_bps: u32,
+    /// Fixed fee amount in loan token units (0 when none).
+    pub fee_amount: i128,
+    /// Loan duration in seconds from funding time.
+    pub duration: u64,
+    /// Grace period in seconds after maturity before liquidation is allowed.
+    pub grace_period: u64,
+    /// Maturity timestamp (set at funding; 0 while pending).
+    pub maturity_time: u64,
+/// Role of an address in relation to a specific loan.
+#[contracttype]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LoanPartyRole {
+    /// The pawn operator/lender who funds the loan.
+    Operator,
+    /// The customer/borrower who pledges collateral.
+    Customer,
+    /// Address is not a party to the loan.
+    None,
+impl LoanStatus {
+    /// Returns true when `next` is an allowed transition from `self`.
+    pub fn can_transition_to(self, next: LoanStatus) -> bool {
+        matches!(
+            (self, next),
+            (LoanStatus::Pending, LoanStatus::Funded)
+                | (LoanStatus::Pending, LoanStatus::Cancelled)
+                | (LoanStatus::Funded, LoanStatus::Repaid)
+                | (LoanStatus::Funded, LoanStatus::Defaulted)
+        )
+    }
+
+    /// Returns true when the loan is no longer mutable.
+    pub fn is_terminal(self) -> bool {
+        matches!(
+            self,
+            LoanStatus::Repaid | LoanStatus::Defaulted | LoanStatus::Cancelled
+        )
+    }
+}
 
 /// A single pawn loan. Collateral is held by the contract while the loan is
 /// `Pending` or `Funded`.
@@ -51,8 +101,12 @@ pub struct Loan {
     pub principal: i128,
     /// Fixed interest rate in basis points (1% = 100 bps).
     pub interest_rate_bps: u32,
+    /// Fixed fee amount in loan token units.
+    pub fee_amount: i128,
     /// Loan term in seconds, applied from the funding time.
     pub duration: u64,
+    /// Grace period in seconds after maturity before liquidation.
+    pub grace_period: u64,
     /// Ledger timestamp when the loan was funded (0 while pending).
     pub start_time: u64,
     /// Ledger timestamp after which the loan may be liquidated (0 while pending).

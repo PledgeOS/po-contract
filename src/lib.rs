@@ -33,6 +33,8 @@ mod test;
 pub use error::Error;
 pub use metadata::{CONTRACT_NAME, CONTRACT_VERSION};
 pub use types::{CollateralRef, DataKey, Loan, LoanStatus};
+pub use types::{DataKey, Loan, LoanStatus, LoanTerms};
+pub use types::{DataKey, Loan, LoanPartyRole, LoanStatus};
 
 use soroban_sdk::{contract, contractimpl, token, Address, BytesN, Env, Vec};
 
@@ -85,6 +87,7 @@ impl PawnLoanContract {
     ) -> Result<u64, Error> {
         let collateral_ref = BytesN::from_array(&env, &[0u8; 32]);
         Self::request_loan_with_collateral_ref(
+        Self::request_loan_with_terms(
             env,
             borrower,
             collateral_token,
@@ -101,6 +104,19 @@ impl PawnLoanContract {
     /// The reference must not contain PII or custody details.
     #[allow(clippy::too_many_arguments)]
     pub fn request_loan_with_collateral_ref(
+            loan_token,
+            principal,
+            interest_rate_bps,
+            0,
+            duration,
+            0,
+        )
+    }
+
+    /// Create a loan request with explicit terms including fee and grace period.
+    /// Returns the new loan id.
+    #[allow(clippy::too_many_arguments)]
+    pub fn request_loan_with_terms(
         env: Env,
         borrower: Address,
         collateral_token: Address,
@@ -110,10 +126,19 @@ impl PawnLoanContract {
         principal: i128,
         interest_rate_bps: u32,
         duration: u64,
+        loan_token: Address,
+        principal: i128,
+        interest_rate_bps: u32,
+        fee_amount: i128,
+        duration: u64,
+        grace_period: u64,
     ) -> Result<u64, Error> {
         borrower.require_auth();
 
         if collateral_amount <= 0 || principal <= 0 {
+            return Err(Error::InvalidAmount);
+        }
+        if fee_amount < 0 {
             return Err(Error::InvalidAmount);
         }
         if duration == 0 {
@@ -153,7 +178,9 @@ impl PawnLoanContract {
             loan_token,
             principal,
             interest_rate_bps,
+            fee_amount,
             duration,
+            grace_period,
             start_time: 0,
             due_time: 0,
             status: LoanStatus::Pending,
@@ -177,7 +204,7 @@ impl PawnLoanContract {
         lender.require_auth();
 
         let mut loan = Self::load_loan(&env, loan_id)?;
-        if loan.status != LoanStatus::Pending {
+        if !loan.status.can_transition_to(LoanStatus::Funded) {
             return Err(Error::LoanNotPending);
         }
         if loan.borrower == lender {
@@ -191,7 +218,7 @@ impl PawnLoanContract {
         let now = env.ledger().timestamp();
         loan.lender = Some(lender.clone());
         loan.start_time = now;
-        loan.due_time = now + loan.duration;
+        loan.due_time = now + loan.duration + loan.grace_period;
         loan.status = LoanStatus::Funded;
         Self::save_loan(&env, &loan);
 
@@ -212,7 +239,7 @@ impl PawnLoanContract {
     /// timing races.
     pub fn repay(env: Env, loan_id: u64) -> Result<(), Error> {
         let mut loan = Self::load_loan(&env, loan_id)?;
-        if loan.status != LoanStatus::Funded {
+        if !loan.status.can_transition_to(LoanStatus::Repaid) {
             return Err(Error::LoanNotFunded);
         }
         loan.borrower.require_auth();
@@ -247,7 +274,7 @@ impl PawnLoanContract {
     /// `Defaulted`.
     pub fn liquidate(env: Env, loan_id: u64) -> Result<(), Error> {
         let mut loan = Self::load_loan(&env, loan_id)?;
-        if loan.status != LoanStatus::Funded {
+        if !loan.status.can_transition_to(LoanStatus::Defaulted) {
             return Err(Error::LoanNotFunded);
         }
         let lender = loan.lender.clone().ok_or(Error::LoanNotFunded)?;
@@ -279,7 +306,7 @@ impl PawnLoanContract {
     /// and the escrowed collateral is returned. The loan becomes `Cancelled`.
     pub fn cancel(env: Env, loan_id: u64) -> Result<(), Error> {
         let mut loan = Self::load_loan(&env, loan_id)?;
-        if loan.status != LoanStatus::Pending {
+        if !loan.status.can_transition_to(LoanStatus::Cancelled) {
             return Err(Error::LoanNotPending);
         }
         loan.borrower.require_auth();
@@ -350,16 +377,54 @@ impl PawnLoanContract {
             .ok_or(Error::NotInitialized)
     }
 
+    /// Return the role of `address` for the given loan.
+    pub fn role_of(env: Env, loan_id: u64, address: Address) -> Result<LoanPartyRole, Error> {
+        let loan = Self::load_loan(&env, loan_id)?;
+        if loan.borrower == address {
+            return Ok(LoanPartyRole::Customer);
+        }
+        if let Some(lender) = loan.lender {
+            if lender == address {
+                return Ok(LoanPartyRole::Operator);
+            }
+        }
+        Ok(LoanPartyRole::None)
+    }
+
+    /// Customer (borrower) address for a loan.
+    pub fn customer_of(env: Env, loan_id: u64) -> Result<Address, Error> {
+        Ok(Self::load_loan(&env, loan_id)?.borrower)
+    }
+
+    /// Operator (lender) address for a loan, if funded.
+    pub fn operator_of(env: Env, loan_id: u64) -> Result<Option<Address>, Error> {
+        Ok(Self::load_loan(&env, loan_id)?.lender)
+    }
+
     // ----- internal helpers -----
 
     /// Fixed interest is `principal * rate_bps / 10_000`, computed with i128 to
-    /// avoid overflow on realistic amounts.
+    /// avoid overflow on realistic amounts. Fees are added explicitly.
     fn amount_due(loan: &Loan) -> i128 {
         let interest = loan
             .principal
             .saturating_mul(loan.interest_rate_bps as i128)
             / 10_000;
-        loan.principal + interest
+        loan.principal + interest + loan.fee_amount
+    }
+
+    /// Return the explicit terms recorded for a loan.
+    pub fn loan_terms(env: Env, loan_id: u64) -> Result<LoanTerms, Error> {
+        let loan = Self::load_loan(&env, loan_id)?;
+        Ok(LoanTerms {
+            principal: loan.principal,
+            loan_token: loan.loan_token,
+            interest_rate_bps: loan.interest_rate_bps,
+            fee_amount: loan.fee_amount,
+            duration: loan.duration,
+            grace_period: loan.grace_period,
+            maturity_time: if loan.start_time == 0 { 0 } else { loan.start_time + loan.duration },
+        })
     }
 
     fn save_loan(env: &Env, loan: &Loan) {
