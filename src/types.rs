@@ -1,4 +1,4 @@
-use soroban_sdk::{contracttype, Address};
+use soroban_sdk::{contracttype, Address, String};
 
 /// Lifecycle state of a pawn loan.
 ///
@@ -22,6 +22,18 @@ pub enum LoanStatus {
     Defaulted,
     /// The borrower cancelled the request before it was funded.
     Cancelled,
+}
+
+/// Role of an address in relation to a specific loan.
+#[contracttype]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LoanPartyRole {
+    /// The pawn operator/lender who funds the loan.
+    Operator,
+    /// The customer/borrower who pledges collateral.
+    Customer,
+    /// Address is not a party to the loan.
+    None,
 }
 
 /// A single pawn loan. Collateral is held by the contract while the loan is
