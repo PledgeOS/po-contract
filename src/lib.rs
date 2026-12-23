@@ -33,6 +33,7 @@ mod test;
 pub use error::Error;
 pub use metadata::{CONTRACT_NAME, CONTRACT_VERSION};
 pub use types::{DataKey, Loan, LoanStatus, LoanTerms};
+pub use types::{DataKey, Loan, LoanPartyRole, LoanStatus};
 
 use soroban_sdk::{contract, contractimpl, token, Address, Env, Vec};
 
@@ -182,7 +183,7 @@ impl PawnLoanContract {
         lender.require_auth();
 
         let mut loan = Self::load_loan(&env, loan_id)?;
-        if loan.status != LoanStatus::Pending {
+        if !loan.status.can_transition_to(LoanStatus::Funded) {
             return Err(Error::LoanNotPending);
         }
         if loan.borrower == lender {
@@ -217,7 +218,7 @@ impl PawnLoanContract {
     /// timing races.
     pub fn repay(env: Env, loan_id: u64) -> Result<(), Error> {
         let mut loan = Self::load_loan(&env, loan_id)?;
-        if loan.status != LoanStatus::Funded {
+        if !loan.status.can_transition_to(LoanStatus::Repaid) {
             return Err(Error::LoanNotFunded);
         }
         loan.borrower.require_auth();
@@ -252,7 +253,7 @@ impl PawnLoanContract {
     /// `Defaulted`.
     pub fn liquidate(env: Env, loan_id: u64) -> Result<(), Error> {
         let mut loan = Self::load_loan(&env, loan_id)?;
-        if loan.status != LoanStatus::Funded {
+        if !loan.status.can_transition_to(LoanStatus::Defaulted) {
             return Err(Error::LoanNotFunded);
         }
         let lender = loan.lender.clone().ok_or(Error::LoanNotFunded)?;
@@ -284,7 +285,7 @@ impl PawnLoanContract {
     /// and the escrowed collateral is returned. The loan becomes `Cancelled`.
     pub fn cancel(env: Env, loan_id: u64) -> Result<(), Error> {
         let mut loan = Self::load_loan(&env, loan_id)?;
-        if loan.status != LoanStatus::Pending {
+        if !loan.status.can_transition_to(LoanStatus::Cancelled) {
             return Err(Error::LoanNotPending);
         }
         loan.borrower.require_auth();
@@ -348,6 +349,30 @@ impl PawnLoanContract {
             .instance()
             .get(&DataKey::Admin)
             .ok_or(Error::NotInitialized)
+    }
+
+    /// Return the role of `address` for the given loan.
+    pub fn role_of(env: Env, loan_id: u64, address: Address) -> Result<LoanPartyRole, Error> {
+        let loan = Self::load_loan(&env, loan_id)?;
+        if loan.borrower == address {
+            return Ok(LoanPartyRole::Customer);
+        }
+        if let Some(lender) = loan.lender {
+            if lender == address {
+                return Ok(LoanPartyRole::Operator);
+            }
+        }
+        Ok(LoanPartyRole::None)
+    }
+
+    /// Customer (borrower) address for a loan.
+    pub fn customer_of(env: Env, loan_id: u64) -> Result<Address, Error> {
+        Ok(Self::load_loan(&env, loan_id)?.borrower)
+    }
+
+    /// Operator (lender) address for a loan, if funded.
+    pub fn operator_of(env: Env, loan_id: u64) -> Result<Option<Address>, Error> {
+        Ok(Self::load_loan(&env, loan_id)?.lender)
     }
 
     // ----- internal helpers -----

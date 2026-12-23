@@ -26,4 +26,10 @@ pub enum Error {
     SelfFunding = 9,
     /// The interest rate exceeded the protocol's sanity cap.
     InvalidInterestRate = 10,
+    /// Caller is not authorized to perform this action.
+    Unauthorized = 11,
+    /// The requested transition is not valid for the current state.
+    InvalidState = 12,
+    /// A timing constraint was violated (expired, not yet due, or invalid window).
+    InvalidTiming = 13,
 }
