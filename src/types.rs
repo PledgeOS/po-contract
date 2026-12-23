@@ -24,6 +24,27 @@ pub enum LoanStatus {
     Cancelled,
 }
 
+/// Explicit on-chain loan terms agreed at request time.
+/// Monetary fields use the smallest unit of the referenced token.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LoanTerms {
+    /// Principal amount to lend/repay base (token smallest unit).
+    pub principal: i128,
+    /// Loan asset token contract (SEP-41).
+    pub loan_token: Address,
+    /// Fixed interest in basis points (1% = 100 bps).
+    pub interest_rate_bps: u32,
+    /// Fixed fee amount in loan token units (0 when none).
+    pub fee_amount: i128,
+    /// Loan duration in seconds from funding time.
+    pub duration: u64,
+    /// Grace period in seconds after maturity before liquidation is allowed.
+    pub grace_period: u64,
+    /// Maturity timestamp (set at funding; 0 while pending).
+    pub maturity_time: u64,
+}
+
 /// A single pawn loan. Collateral is held by the contract while the loan is
 /// `Pending` or `Funded`.
 #[contracttype]
@@ -45,8 +66,12 @@ pub struct Loan {
     pub principal: i128,
     /// Fixed interest rate in basis points (1% = 100 bps).
     pub interest_rate_bps: u32,
+    /// Fixed fee amount in loan token units.
+    pub fee_amount: i128,
     /// Loan term in seconds, applied from the funding time.
     pub duration: u64,
+    /// Grace period in seconds after maturity before liquidation.
+    pub grace_period: u64,
     /// Ledger timestamp when the loan was funded (0 while pending).
     pub start_time: u64,
     /// Ledger timestamp after which the loan may be liquidated (0 while pending).
