@@ -67,6 +67,38 @@ impl PawnLoanContract {
         Ok(())
     }
 
+    fn require_admin(env: &Env, caller: &Address) -> Result<(), Error> {
+        let admin: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Admin)
+            .ok_or(Error::NotInitialized)?;
+        caller.require_auth();
+        if admin != *caller {
+            return Err(Error::Unauthorized);
+        }
+        Ok(())
+    }
+
+    /// Add or remove an operator from the allowlist.
+    /// Only the admin may call this.
+    pub fn set_operator(env: Env, admin: Address, operator: Address, allowed: bool) -> Result<(), Error> {
+        Self::require_admin(&env, &admin)?;
+        let key = DataKey::Operator(operator.clone());
+        if allowed {
+            env.storage().instance().set(&key, &true);
+        } else {
+            env.storage().instance().remove(&key);
+        }
+        env.events().publish((soroban_sdk::symbol_short!("operator"), operator), allowed);
+        Ok(())
+    }
+
+    /// Returns whether an address is currently allowlisted as an operator.
+    pub fn is_operator(env: Env, operator: Address) -> bool {
+        env.storage().instance().get(&DataKey::Operator(operator)).unwrap_or(false)
+    }
+
     /// Create a loan request. The borrower must authorize the call and have
     /// approved the contract to move `collateral_amount` of `collateral_token`,
     /// which is escrowed immediately.
