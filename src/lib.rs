@@ -26,15 +26,15 @@ mod error;
 mod metadata;
 mod storage;
 mod types;
+mod token_client;
 
 #[cfg(test)]
 mod test;
 
 pub use error::Error;
 pub use metadata::{CONTRACT_NAME, CONTRACT_VERSION};
-pub use types::{CollateralRef, DataKey, Loan, LoanStatus};
-pub use types::{DataKey, Loan, LoanStatus, LoanTerms};
-pub use types::{DataKey, Loan, LoanPartyRole, LoanStatus};
+pub use types::{CollateralRef, Config, DataKey, Loan, LoanPartyRole, LoanStatus, LoanTerms};
+pub use token_client::{AssetTokenClient, is_supported_asset, set_supported_asset};
 
 use soroban_sdk::{contract, contractimpl, token, Address, BytesN, Env, Vec};
 
@@ -58,10 +58,14 @@ impl PawnLoanContract {
     }
 
     /// Initialize the contract with an administrator. Callable exactly once.
+    ///
+    /// The supplied `admin` must authorize this call so initialization cannot be
+    /// front-run by an arbitrary account.
     pub fn initialize(env: Env, admin: Address) -> Result<(), Error> {
         if env.storage().instance().has(&DataKey::Admin) {
             return Err(Error::AlreadyInitialized);
         }
+        admin.require_auth();
         env.storage().instance().set(&DataKey::Admin, &admin);
         env.storage().instance().set(&DataKey::LoanCount, &0u64);
         Ok(())
@@ -97,6 +101,9 @@ impl PawnLoanContract {
     /// Returns whether an address is currently allowlisted as an operator.
     pub fn is_operator(env: Env, operator: Address) -> bool {
         env.storage().instance().get(&DataKey::Operator(operator)).unwrap_or(false)
+    /// Returns the current administrator if the contract is initialized.
+    pub fn admin(env: Env) -> Option<Address> {
+        env.storage().instance().get(&DataKey::Admin)
     }
 
     /// Create a loan request. The borrower must authorize the call and have
