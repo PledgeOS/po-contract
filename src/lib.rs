@@ -26,15 +26,15 @@ mod error;
 mod metadata;
 mod storage;
 mod types;
+mod token_client;
 
 #[cfg(test)]
 mod test;
 
 pub use error::Error;
 pub use metadata::{CONTRACT_NAME, CONTRACT_VERSION};
-pub use types::{CollateralRef, DataKey, Loan, LoanStatus};
-pub use types::{DataKey, Loan, LoanStatus, LoanTerms};
-pub use types::{DataKey, Loan, LoanPartyRole, LoanStatus};
+pub use types::{CollateralRef, Config, DataKey, Loan, LoanPartyRole, LoanStatus, LoanTerms};
+pub use token_client::{AssetTokenClient, is_supported_asset, set_supported_asset};
 
 use soroban_sdk::{contract, contractimpl, token, Address, BytesN, Env, Vec};
 
@@ -58,10 +58,14 @@ impl PawnLoanContract {
     }
 
     /// Initialize the contract with an administrator. Callable exactly once.
+    ///
+    /// The supplied `admin` must authorize this call so initialization cannot be
+    /// front-run by an arbitrary account.
     pub fn initialize(env: Env, admin: Address) -> Result<(), Error> {
         if env.storage().instance().has(&DataKey::Admin) {
             return Err(Error::AlreadyInitialized);
         }
+        admin.require_auth();
         env.storage().instance().set(&DataKey::Admin, &admin);
         env.storage().instance().set(&DataKey::LoanCount, &0u64);
         Ok(())
@@ -70,20 +74,37 @@ impl PawnLoanContract {
     /// Rotate the administrator. Only the current admin may authorize this.
     pub fn set_admin(env: Env, current_admin: Address, new_admin: Address) -> Result<(), Error> {
         let stored: Address = env
+    fn require_admin(env: &Env, caller: &Address) -> Result<(), Error> {
+        let admin: Address = env
             .storage()
             .instance()
             .get(&DataKey::Admin)
             .ok_or(Error::NotInitialized)?;
-        current_admin.require_auth();
-        if stored != current_admin {
+        caller.require_auth();
+        if admin != *caller {
             return Err(Error::Unauthorized);
         }
-        env.storage().instance().set(&DataKey::Admin, &new_admin);
-        env.events().publish((soroban_sdk::symbol_short!("admin"), new_admin.clone()), current_admin);
         Ok(())
     }
 
-    /// Returns the current administrator.
+    /// Add or remove an operator from the allowlist.
+    /// Only the admin may call this.
+    pub fn set_operator(env: Env, admin: Address, operator: Address, allowed: bool) -> Result<(), Error> {
+        Self::require_admin(&env, &admin)?;
+        let key = DataKey::Operator(operator.clone());
+        if allowed {
+            env.storage().instance().set(&key, &true);
+        } else {
+            env.storage().instance().remove(&key);
+        }
+        env.events().publish((soroban_sdk::symbol_short!("operator"), operator), allowed);
+        Ok(())
+    }
+
+    /// Returns whether an address is currently allowlisted as an operator.
+    pub fn is_operator(env: Env, operator: Address) -> bool {
+        env.storage().instance().get(&DataKey::Operator(operator)).unwrap_or(false)
+    /// Returns the current administrator if the contract is initialized.
     pub fn admin(env: Env) -> Option<Address> {
         env.storage().instance().get(&DataKey::Admin)
     }
