@@ -26,15 +26,15 @@ mod error;
 mod metadata;
 mod storage;
 mod types;
+mod token_client;
 
 #[cfg(test)]
 mod test;
 
 pub use error::Error;
 pub use metadata::{CONTRACT_NAME, CONTRACT_VERSION};
-pub use types::{CollateralRef, DataKey, Loan, LoanStatus};
-pub use types::{DataKey, Loan, LoanStatus, LoanTerms};
-pub use types::{DataKey, Loan, LoanPartyRole, LoanStatus};
+pub use types::{CollateralRef, Config, DataKey, Loan, LoanPartyRole, LoanStatus, LoanTerms};
+pub use token_client::{AssetTokenClient, is_supported_asset, set_supported_asset};
 
 use soroban_sdk::{contract, contractimpl, token, Address, BytesN, Env, Vec};
 
