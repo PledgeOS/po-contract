@@ -67,6 +67,27 @@ impl PawnLoanContract {
         Ok(())
     }
 
+    /// Rotate the administrator. Only the current admin may authorize this.
+    pub fn set_admin(env: Env, current_admin: Address, new_admin: Address) -> Result<(), Error> {
+        let stored: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Admin)
+            .ok_or(Error::NotInitialized)?;
+        current_admin.require_auth();
+        if stored != current_admin {
+            return Err(Error::Unauthorized);
+        }
+        env.storage().instance().set(&DataKey::Admin, &new_admin);
+        env.events().publish((soroban_sdk::symbol_short!("admin"), new_admin.clone()), current_admin);
+        Ok(())
+    }
+
+    /// Returns the current administrator.
+    pub fn admin(env: Env) -> Option<Address> {
+        env.storage().instance().get(&DataKey::Admin)
+    }
+
     /// Create a loan request. The borrower must authorize the call and have
     /// approved the contract to move `collateral_amount` of `collateral_token`,
     /// which is escrowed immediately.
