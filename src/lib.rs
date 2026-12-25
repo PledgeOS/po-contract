@@ -71,6 +71,9 @@ impl PawnLoanContract {
         Ok(())
     }
 
+    /// Rotate the administrator. Only the current admin may authorize this.
+    pub fn set_admin(env: Env, current_admin: Address, new_admin: Address) -> Result<(), Error> {
+        let stored: Address = env
     fn require_admin(env: &Env, caller: &Address) -> Result<(), Error> {
         let admin: Address = env
             .storage()
