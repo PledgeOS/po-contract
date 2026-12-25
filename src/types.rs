@@ -1,5 +1,4 @@
 use soroban_sdk::{contracttype, Address, BytesN};
-use soroban_sdk::{contracttype, Address, String};
 
 /// Lifecycle state of a pawn loan.
 ///
@@ -25,38 +24,6 @@ pub enum LoanStatus {
     Cancelled,
 }
 
-/// Opaque off-chain collateral reference (e.g. hash/identifier).
-/// No private collateral data is stored on-chain.
-pub type CollateralRef = BytesN<32>;
-/// Explicit on-chain loan terms agreed at request time.
-/// Monetary fields use the smallest unit of the referenced token.
-#[contracttype]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct LoanTerms {
-    /// Principal amount to lend/repay base (token smallest unit).
-    pub principal: i128,
-    /// Loan asset token contract (SEP-41).
-    pub loan_token: Address,
-    /// Fixed interest in basis points (1% = 100 bps).
-    pub interest_rate_bps: u32,
-    /// Fixed fee amount in loan token units (0 when none).
-    pub fee_amount: i128,
-    /// Loan duration in seconds from funding time.
-    pub duration: u64,
-    /// Grace period in seconds after maturity before liquidation is allowed.
-    pub grace_period: u64,
-    /// Maturity timestamp (set at funding; 0 while pending).
-    pub maturity_time: u64,
-/// Role of an address in relation to a specific loan.
-#[contracttype]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum LoanPartyRole {
-    /// The pawn operator/lender who funds the loan.
-    Operator,
-    /// The customer/borrower who pledges collateral.
-    Customer,
-    /// Address is not a party to the loan.
-    None,
 impl LoanStatus {
     /// Returns true when `next` is an allowed transition from `self`.
     pub fn can_transition_to(self, next: LoanStatus) -> bool {
@@ -76,6 +43,55 @@ impl LoanStatus {
             LoanStatus::Repaid | LoanStatus::Defaulted | LoanStatus::Cancelled
         )
     }
+}
+
+/// Opaque off-chain collateral reference (e.g. hash/identifier).
+/// No private collateral data is stored on-chain.
+pub type CollateralRef = BytesN<32>;
+
+/// Explicit on-chain loan terms agreed at request time.
+/// Monetary fields use the smallest unit of the referenced token.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LoanTerms {
+    /// Principal amount to lend/repay base (token smallest unit).
+    pub principal: i128,
+    /// Loan asset token contract (SEP-41).
+    pub loan_token: Address,
+    /// Fixed interest in basis points (1% = 100 bps).
+    pub interest_rate_bps: u32,
+    /// Fixed fee amount in loan token units (0 when none).
+    pub fee_amount: i128,
+    /// Loan duration in seconds from funding time.
+    pub duration: u64,
+    /// Grace period in seconds after maturity before liquidation is allowed.
+    pub grace_period: u64,
+    /// Maturity timestamp (set at funding; 0 while pending).
+    pub maturity_time: u64,
+}
+
+/// Role of an address in relation to a specific loan.
+#[contracttype]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LoanPartyRole {
+    /// The pawn operator/lender who funds the loan.
+    Operator,
+    /// The customer/borrower who pledges collateral.
+    Customer,
+    /// Address is not a party to the loan.
+    None,
+}
+
+/// Global contract configuration stored in instance storage.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Config {
+    /// Protocol fee in basis points (optional operational setting).
+    pub protocol_fee_bps: u32,
+    /// Maximum allowed loan duration in seconds.
+    pub max_duration: u64,
+    /// Whether operator allowlist enforcement is enabled.
+    pub operator_allowlist_enabled: bool,
 }
 
 /// A single pawn loan. Collateral is held by the contract while the loan is
@@ -121,10 +137,11 @@ pub struct Loan {
 /// - `Admin` (`instance`): contract administrator address. Set once by `initialize`.
 /// - `LoanCount` (`instance`): monotonically increasing counter; also the latest loan id.
 /// - `Loan(id)` (`persistent`): `Loan` record for loan `id`; TTL is bumped on read/write.
-///
-/// Storage key variants are versioned by this enum shape; renaming/removing variants
-/// is a breaking change that requires a contract version bump/migration plan.
+/// - `Config` (`instance`): protocol configuration.
+/// - `SupportedAsset(address)` (`instance`): supported-asset flag.
+/// - `Operator(address)` (`instance`): operator allowlist flag.
 #[contracttype]
+#[derive(Clone)]
 pub enum DataKey {
     /// Administrator address (instance storage).
     Admin,
@@ -132,4 +149,10 @@ pub enum DataKey {
     LoanCount,
     /// A loan keyed by id (persistent storage).
     Loan(u64),
+    /// Global contract configuration (instance storage).
+    Config,
+    /// Supported-asset flag keyed by token address (instance storage).
+    SupportedAsset(Address),
+    /// Operator allowlist flag keyed by operator address (instance storage).
+    Operator(Address),
 }
