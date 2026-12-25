@@ -58,13 +58,22 @@ impl PawnLoanContract {
     }
 
     /// Initialize the contract with an administrator. Callable exactly once.
+    ///
+    /// The supplied `admin` must authorize this call so initialization cannot be
+    /// front-run by an arbitrary account.
     pub fn initialize(env: Env, admin: Address) -> Result<(), Error> {
         if env.storage().instance().has(&DataKey::Admin) {
             return Err(Error::AlreadyInitialized);
         }
+        admin.require_auth();
         env.storage().instance().set(&DataKey::Admin, &admin);
         env.storage().instance().set(&DataKey::LoanCount, &0u64);
         Ok(())
+    }
+
+    /// Returns the current administrator if the contract is initialized.
+    pub fn admin(env: Env) -> Option<Address> {
+        env.storage().instance().get(&DataKey::Admin)
     }
 
     /// Create a loan request. The borrower must authorize the call and have
