@@ -113,7 +113,10 @@ impl PawnLoanContract {
             .instance()
             .get(&DataKey::LoanCount)
             .unwrap_or(0);
-        let next = id + 1;
+        let next = id.checked_add(1).ok_or(Error::InvalidAmount)?;
+        if env.storage().persistent().has(&DataKey::Loan(next)) {
+            return Err(Error::InvalidState);
+        }
 
         let loan = Loan {
             id: next,
