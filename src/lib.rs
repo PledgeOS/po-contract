@@ -190,9 +190,19 @@ impl PawnLoanContract {
             return Err(Error::InvalidInterestRate);
         }
 
-        let admin_exists = env.storage().instance().has(&DataKey::Admin);
-        if !admin_exists {
+        if env.storage().instance().get::<_, Address>(&DataKey::Admin).is_none() {
             return Err(Error::NotInitialized);
+        }
+
+        // Explicit authorization/creation rules for loan agreement creation.
+        // Borrower is the only party allowed to create the request and must
+        // authorize it (enforced above). The contract also rejects ambiguous
+        // agreements where collateral and loan asset are the same token.
+        if collateral_token == loan_token {
+            return Err(Error::InvalidAmount);
+        }
+        if duration > 365 * 24 * 60 * 60 {
+            return Err(Error::InvalidDuration);
         }
 
         // Escrow the collateral into the contract.
