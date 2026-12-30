@@ -190,8 +190,7 @@ impl PawnLoanContract {
             return Err(Error::InvalidInterestRate);
         }
 
-        let admin_exists = env.storage().instance().has(&DataKey::Admin);
-        if !admin_exists {
+        if !storage::has_admin(&env) {
             return Err(Error::NotInitialized);
         }
 
@@ -210,12 +209,7 @@ impl PawnLoanContract {
             &collateral_amount,
         );
 
-        let id: u64 = env
-            .storage()
-            .instance()
-            .get(&DataKey::LoanCount)
-            .unwrap_or(0);
-        let next = id + 1;
+        let next = storage::next_loan_id(&env);
 
         let loan = Loan {
             id: next,
@@ -235,8 +229,8 @@ impl PawnLoanContract {
             status: LoanStatus::Pending,
         };
 
-        Self::save_loan(&env, &loan);
-        env.storage().instance().set(&DataKey::LoanCount, &next);
+        storage::save_loan(&env, &loan);
+        storage::set_loan_count(&env, next);
 
         env.events().publish(
             (soroban_sdk::symbol_short!("requested"), next),
@@ -455,10 +449,7 @@ impl PawnLoanContract {
 
     /// Total number of loans ever created (also the highest loan id).
     pub fn loan_count(env: Env) -> u64 {
-        env.storage()
-            .instance()
-            .get(&DataKey::LoanCount)
-            .unwrap_or(0)
+        storage::get_loan_count(&env)
     }
 
     /// Total amount currently owed on a funded loan (principal + interest).
@@ -546,19 +537,10 @@ impl PawnLoanContract {
     }
 
     fn save_loan(env: &Env, loan: &Loan) {
-        let key = DataKey::Loan(loan.id);
-        env.storage().persistent().set(&key, loan);
-        storage::bump_loan_ttl(env, &key);
+        storage::save_loan(env, loan);
     }
 
     fn load_loan(env: &Env, loan_id: u64) -> Result<Loan, Error> {
-        let key = DataKey::Loan(loan_id);
-        let loan: Loan = env
-            .storage()
-            .persistent()
-            .get(&key)
-            .ok_or(Error::LoanNotFound)?;
-        storage::bump_loan_ttl(env, &key);
-        Ok(loan)
+        storage::load_loan(env, loan_id).ok_or(Error::LoanNotFound)
     }
 }

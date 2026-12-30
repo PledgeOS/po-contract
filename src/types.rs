@@ -131,6 +131,18 @@ pub struct Loan {
     pub status: LoanStatus,
 }
 
+/// Storage schema version for persisted loan records.
+pub const LOAN_RECORD_VERSION: u32 = 1;
+
+/// Versioned persisted loan record for safe forward-compatible decoding.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LoanRecord {
+    pub version: u32,
+    pub loan: Loan,
+}
+
+
 /// Keys for contract storage.
 ///
 /// # Storage layout
