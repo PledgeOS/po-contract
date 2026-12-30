@@ -70,6 +70,44 @@ pub struct LoanTerms {
     pub maturity_time: u64,
 }
 
+/// Immutable snapshot of the loan terms captured at acceptance (funding).
+/// Once written it is never mutated, providing an auditable record of the
+/// exact terms both parties agreed to on-chain.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AcceptedLoanTermsSnapshot {
+    /// Loan identifier this snapshot belongs to.
+    pub loan_id: u64,
+    /// Borrower who accepted the terms.
+    pub borrower: Address,
+    /// Lender who funded/accepted the terms.
+    pub lender: Address,
+    /// Collateral token escrowed.
+    pub collateral_token: Address,
+    /// Collateral amount escrowed.
+    pub collateral_amount: i128,
+    /// Opaque off-chain collateral reference.
+    pub collateral_ref: CollateralRef,
+    /// Loan asset token.
+    pub loan_token: Address,
+    /// Principal amount.
+    pub principal: i128,
+    /// Fixed interest in basis points (1% = 100 bps).
+    pub interest_rate_bps: u32,
+    /// Fixed fee amount in loan token units.
+    pub fee_amount: i128,
+    /// Loan duration in seconds from acceptance.
+    pub duration: u64,
+    /// Grace period in seconds after maturity before liquidation.
+    pub grace_period: u64,
+    /// Ledger timestamp when terms were accepted.
+    pub accepted_at: u64,
+    /// Maturity timestamp derived from accepted terms.
+    pub maturity_time: u64,
+    /// Due timestamp (maturity + grace) derived from accepted terms.
+    pub due_time: u64,
+}
+
 /// Role of an address in relation to a specific loan.
 #[contracttype]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -152,6 +190,7 @@ pub struct LoanRecord {
 /// - `Config` (`instance`): protocol configuration.
 /// - `SupportedAsset(address)` (`instance`): supported-asset flag.
 /// - `Operator(address)` (`instance`): operator allowlist flag.
+/// - `AcceptedTerms(loan_id)` (`persistent`): immutable accepted-terms snapshot for loan `id`.
 #[contracttype]
 #[derive(Clone)]
 pub enum DataKey {
@@ -167,4 +206,6 @@ pub enum DataKey {
     SupportedAsset(Address),
     /// Operator allowlist flag keyed by operator address (instance storage).
     Operator(Address),
+    /// Immutable accepted-terms snapshot keyed by loan id (persistent storage).
+    AcceptedTerms(u64),
 }
