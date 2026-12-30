@@ -33,7 +33,7 @@ mod test;
 
 pub use error::Error;
 pub use metadata::{CONTRACT_NAME, CONTRACT_VERSION};
-pub use types::{CollateralRef, Config, DataKey, Loan, LoanPartyRole, LoanStatus, LoanTerms};
+pub use types::{AcceptedLoanTermsSnapshot, CollateralRef, Config, DataKey, Loan, LoanPartyRole, LoanStatus, LoanTerms};
 pub use token_client::{AssetTokenClient, is_supported_asset, set_supported_asset};
 
 use soroban_sdk::{contract, contractimpl, token, Address, BytesN, Env, Vec};
@@ -291,8 +291,36 @@ impl PawnLoanContract {
         loan.start_time = now;
         loan.due_time = now + loan.duration + loan.grace_period;
         loan.status = LoanStatus::Funded;
+
+        // Capture an immutable snapshot of the accepted terms at funding.
+        // Funding is the on-chain acceptance point (lender commits principal).
+        let snapshot = AcceptedLoanTermsSnapshot {
+            loan_id,
+            borrower: loan.borrower.clone(),
+            lender: lender.clone(),
+            collateral_token: loan.collateral_token.clone(),
+            collateral_amount: loan.collateral_amount,
+            collateral_ref: loan.collateral_ref.clone(),
+            loan_token: loan.loan_token.clone(),
+            principal: loan.principal,
+            interest_rate_bps: loan.interest_rate_bps,
+            fee_amount: loan.fee_amount,
+            duration: loan.duration,
+            grace_period: loan.grace_period,
+            accepted_at: now,
+            maturity_time: now + loan.duration,
+            due_time: loan.due_time,
+        };
+        if !storage::save_accepted_terms_snapshot(&env, &snapshot) {
+            return Err(Error::InvalidState);
+        }
+
         Self::save_loan(&env, &loan);
 
+        env.events().publish(
+            (soroban_sdk::symbol_short!("terms"), loan_id),
+            (snapshot.accepted_at, snapshot.due_time),
+        );
         env.events().publish(
             (soroban_sdk::symbol_short!("funded"), loan_id),
             (lender, loan.due_time),
@@ -562,6 +590,13 @@ impl PawnLoanContract {
             grace_period: loan.grace_period,
             maturity_time: if loan.start_time == 0 { 0 } else { loan.start_time + loan.duration },
         })
+    }
+
+    /// Return the immutable accepted-terms snapshot for a loan, if funded.
+    /// This snapshot is written once at acceptance (funding) and never mutated.
+    pub fn accepted_terms(env: Env, loan_id: u64) -> Result<AcceptedLoanTermsSnapshot, Error> {
+        Self::load_loan(&env, loan_id)?; // ensure loan exists
+        storage::load_accepted_terms_snapshot(&env, loan_id).ok_or(Error::LoanNotFunded)
     }
 
     fn save_loan(env: &Env, loan: &Loan) {

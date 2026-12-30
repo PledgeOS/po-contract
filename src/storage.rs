@@ -1,6 +1,6 @@
 use soroban_sdk::{Address, Env};
 
-use crate::types::{Config, DataKey, Loan, LoanRecord, LOAN_RECORD_VERSION};
+use crate::types::{AcceptedLoanTermsSnapshot, Config, DataKey, Loan, LoanRecord, LOAN_RECORD_VERSION};
 
 /// Persistent loan entries live ~30 days between accesses before they can be
 /// evicted; each state transition bumps the TTL.
@@ -67,4 +67,30 @@ pub fn load_loan(env: &Env, id: u64) -> Option<Loan> {
 
 pub fn has_loan(env: &Env, id: u64) -> bool {
     env.storage().persistent().has(&DataKey::Loan(id))
+}
+
+/// Persist the immutable accepted-terms snapshot once. Returns false if a
+/// snapshot already exists (snapshots must never be overwritten).
+pub fn save_accepted_terms_snapshot(env: &Env, snapshot: &AcceptedLoanTermsSnapshot) -> bool {
+    let key = DataKey::AcceptedTerms(snapshot.loan_id);
+    if env.storage().persistent().has(&key) {
+        return false;
+    }
+    env.storage().persistent().set(&key, snapshot);
+    bump_loan_ttl(env, &key);
+    true
+}
+
+pub fn load_accepted_terms_snapshot(env: &Env, loan_id: u64) -> Option<AcceptedLoanTermsSnapshot> {
+    let key = DataKey::AcceptedTerms(loan_id);
+    let snapshot = env
+        .storage()
+        .persistent()
+        .get::<_, AcceptedLoanTermsSnapshot>(&key)?;
+    bump_loan_ttl(env, &key);
+    Some(snapshot)
+}
+
+pub fn has_accepted_terms_snapshot(env: &Env, loan_id: u64) -> bool {
+    env.storage().persistent().has(&DataKey::AcceptedTerms(loan_id))
 }
