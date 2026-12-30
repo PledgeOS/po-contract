@@ -1,5 +1,5 @@
 #![no_std]
-//! # PawnLoan — collateralized pawn-loan escrow on Stellar
+//! # PawnLoan â€” collateralized pawn-loan escrow on Stellar
 //!
 //! PawnLoan is a peer-to-peer lending protocol implemented as a Soroban smart
 //! contract. A borrower locks a token as **collateral** and requests a loan of
@@ -15,10 +15,10 @@
 //! ## Lifecycle
 //!
 //! ```text
-//!  request_loan ─▶ Pending ─fund_loan─▶ Funded ─repay─▶ Repaid
-//!                     │                    │
+//!  request_loan â”€â–¶ Pending â”€fund_loanâ”€â–¶ Funded â”€repayâ”€â–¶ Repaid
+//!                     â”‚                    â”‚
 //!                  cancel             liquidate (after due_time)
-//!                     ▼                    ▼
+//!                     â–¼                    â–¼
 //!                 Cancelled            Defaulted
 //! ```
 
@@ -203,6 +203,15 @@ impl PawnLoanContract {
         }
         if duration > 365 * 24 * 60 * 60 {
             return Err(Error::InvalidDuration);
+        if !storage::has_admin(&env) {
+            return Err(Error::NotInitialized);
+        }
+
+        // Strict asset validation: both assets must be explicitly supported.
+        Self::require_supported_asset(&env, &collateral_token)?;
+        Self::require_supported_asset(&env, &loan_token)?;
+        if collateral_token == loan_token {
+            return Err(Error::UnsupportedAsset);
         }
 
         // Escrow the collateral into the contract.
@@ -213,12 +222,7 @@ impl PawnLoanContract {
             &collateral_amount,
         );
 
-        let id: u64 = env
-            .storage()
-            .instance()
-            .get(&DataKey::LoanCount)
-            .unwrap_or(0);
-        let next = id + 1;
+        let next = storage::next_loan_id(&env);
 
         let loan = Loan {
             id: next,
@@ -238,8 +242,8 @@ impl PawnLoanContract {
             status: LoanStatus::Pending,
         };
 
-        Self::save_loan(&env, &loan);
-        env.storage().instance().set(&DataKey::LoanCount, &next);
+        storage::save_loan(&env, &loan);
+        storage::set_loan_count(&env, next);
 
         env.events().publish(
             (soroban_sdk::symbol_short!("requested"), next),
@@ -287,7 +291,7 @@ impl PawnLoanContract {
     /// borrower and the loan becomes `Repaid`.
     ///
     /// Repayment is allowed even slightly after the due time as long as the
-    /// lender has not already liquidated — this favors the borrower on honest
+    /// lender has not already liquidated â€” this favors the borrower on honest
     /// timing races.
     pub fn repay(env: Env, loan_id: u64) -> Result<(), Error> {
         let mut loan = Self::load_loan(&env, loan_id)?;
@@ -380,6 +384,75 @@ impl PawnLoanContract {
         Ok(())
     }
 
+    // ----- asset configuration -----
+
+    /// Configure whether a token is supported for lending/collateral.
+    /// Admin-only. Rejects zero/invalid-like addresses by requiring auth and
+    /// explicit boolean; address validity is enforced by the Soroban host type.
+    pub fn set_supported_asset(
+        env: Env,
+        admin: Address,
+        token: Address,
+        supported: bool,
+    ) -> Result<(), Error> {
+        admin.require_auth();
+        let stored_admin = storage::get_admin(&env).ok_or(Error::NotInitialized)?;
+        if stored_admin != admin {
+            return Err(Error::Unauthorized);
+        }
+        let key = crate::types::DataKey::SupportedAsset(token.clone());
+        env.storage().instance().set(&key, &supported);
+        env.events().publish(
+            (soroban_sdk::symbol_short!("assetcfg"), token),
+            supported,
+        );
+        Ok(())
+    }
+
+    /// Returns whether a token is supported. Defaults to false when unset.
+    pub fn is_supported_asset(env: Env, token: Address) -> bool {
+        let key = crate::types::DataKey::SupportedAsset(token);
+        env.storage().instance().get(&key).unwrap_or(false)
+    }
+
+    fn require_supported_asset(env: &Env, token: &Address) -> Result<(), Error> {
+        if !Self::is_supported_asset(env.clone(), token.clone()) {
+            return Err(Error::InvalidAmount);
+        }
+        Ok(())
+    }
+
+    // ----- asset configuration -----
+
+    /// Configure whether a token is supported for lending/collateral.
+    /// Admin-only.
+    pub fn set_supported_asset(
+        env: Env,
+        admin: Address,
+        token: Address,
+        supported: bool,
+    ) -> Result<(), Error> {
+        Self::require_admin(&env, &admin)?;
+        crate::token_client::set_supported_asset(&env, &token, supported);
+        env.events().publish(
+            (soroban_sdk::symbol_short!("assetcfg"), token),
+            supported,
+        );
+        Ok(())
+    }
+
+    /// Returns whether a token is supported. Defaults to false when unset.
+    pub fn is_supported_asset(env: Env, token: Address) -> bool {
+        crate::token_client::is_supported_asset(&env, &token)
+    }
+
+    fn require_supported_asset(env: &Env, token: &Address) -> Result<(), Error> {
+        if !crate::token_client::is_supported_asset(env, token) {
+            return Err(Error::UnsupportedAsset);
+        }
+        Ok(())
+    }
+
     // ----- read-only views -----
 
     /// Fetch a single loan by id.
@@ -389,10 +462,7 @@ impl PawnLoanContract {
 
     /// Total number of loans ever created (also the highest loan id).
     pub fn loan_count(env: Env) -> u64 {
-        env.storage()
-            .instance()
-            .get(&DataKey::LoanCount)
-            .unwrap_or(0)
+        storage::get_loan_count(&env)
     }
 
     /// Total amount currently owed on a funded loan (principal + interest).
@@ -480,19 +550,10 @@ impl PawnLoanContract {
     }
 
     fn save_loan(env: &Env, loan: &Loan) {
-        let key = DataKey::Loan(loan.id);
-        env.storage().persistent().set(&key, loan);
-        storage::bump_loan_ttl(env, &key);
+        storage::save_loan(env, loan);
     }
 
     fn load_loan(env: &Env, loan_id: u64) -> Result<Loan, Error> {
-        let key = DataKey::Loan(loan_id);
-        let loan: Loan = env
-            .storage()
-            .persistent()
-            .get(&key)
-            .ok_or(Error::LoanNotFound)?;
-        storage::bump_loan_ttl(env, &key);
-        Ok(loan)
+        storage::load_loan(env, loan_id).ok_or(Error::LoanNotFound)
     }
 }

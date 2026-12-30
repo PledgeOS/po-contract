@@ -32,4 +32,6 @@ pub enum Error {
     InvalidState = 12,
     /// A timing constraint was violated (expired, not yet due, or invalid window).
     InvalidTiming = 13,
+    /// Asset is not supported by contract configuration.
+    UnsupportedAsset = 14,
 }
