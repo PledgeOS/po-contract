@@ -228,6 +228,15 @@ impl PawnLoanContract {
             &collateral_amount,
         );
 
+        let id: u64 = env
+            .storage()
+            .instance()
+            .get(&DataKey::LoanCount)
+            .unwrap_or(0);
+        let next = id.checked_add(1).ok_or(Error::InvalidAmount)?;
+        if env.storage().persistent().has(&DataKey::Loan(next)) {
+            return Err(Error::InvalidState);
+        }
         let next = storage::next_loan_id(&env);
 
         let loan = Loan {
