@@ -180,10 +180,16 @@ impl PawnLoanContract {
         if collateral_amount <= 0 || principal <= 0 {
             return Err(Error::InvalidAmount);
         }
-        if fee_amount < 0 {
+        if fee_amount < 0 || fee_amount > principal {
             return Err(Error::InvalidAmount);
         }
         if duration == 0 {
+            return Err(Error::InvalidDuration);
+        }
+        if duration > 365 * 24 * 60 * 60 {
+            return Err(Error::InvalidDuration);
+        }
+        if grace_period > 30 * 24 * 60 * 60 {
             return Err(Error::InvalidDuration);
         }
         if interest_rate_bps > MAX_INTEREST_BPS {
